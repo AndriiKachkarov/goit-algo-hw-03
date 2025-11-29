@@ -1,16 +1,49 @@
 import argparse
 import shutil
 from pathlib import Path
+import sys
+
+# Global State for All/Skip Actions
+USER_ACTION = {
+    "replace_all": False,
+    "skip_all": False
+}
+
+
+def get_user_conflict_action(filename: str):
+    """
+    Prompts the user for action when a file conflict is detected.
+    Returns: 'r' (replace), 's' (skip), 'ra' (replace-all), 'sa' (skip-all)
+    """
+    prompt = (
+        f"Conflict detected for file '{filename}'. Choose an action:\n"
+        f"[r]eplace, [s]kip, replace-[a]ll, skip-[A]ll: "
+    )
+
+    while True:
+        try:
+            choice = input(prompt).strip()
+            if choice in ('r', 's', 'a', 'A'):
+                if choice == 'a':
+                    return 'ra'  # Replace-all
+                elif choice == 'A':
+                    return 'sa'  # Skip-all
+                return choice
+            else:
+                print("Invalid input. Please enter r, s, a, or A.")
+        except EOFError:
+            # Handle Ctrl+D/Ctrl+Z case (non-interactive session)
+            print("\nNon-interactive session detected. Skipping file.")
+            return 's'
+        except KeyboardInterrupt:
+            # Handle Ctrl+C (exit)
+            print("\nOperation interrupted by user. Exiting.")
+            sys.exit(1)
+
 
 def recursive_copy_file_and_sort(source_path: Path, destination_path: Path):
     """
-    Recursively iterates through the source directory, copies files to the
-    destination directory, and sorts them into subdirectories based on their
-    file extension.
-
-    Args:
-        source_path (Path): The path to the source directory.
-        destination_path (Path): The path to the destination directory.
+    Recursively iterates through the source directory.
     """
     print(f"Entering directory: {source_path}")
     try:
@@ -25,42 +58,74 @@ def recursive_copy_file_and_sort(source_path: Path, destination_path: Path):
     except PermissionError:
         print(f"Error: Permission denied to access: {source_path}")
     except OSError as e:
-        print(f"Error: An OS error occurred while processing {source_path}: {e}")
+        print(
+            f"Error: An OS error occurred while processing {source_path}: {e}")
     except Exception as e:
-        print(f"Error: An unexpected error occurred while processing {source_path}: {e}")
+        print(
+            f"Error: An unexpected error occurred while processing {source_path}: {e}")
+
 
 def copy_file_and_sort(file_path: Path, destination_root: Path):
     """
-    Copies a file to a subdirectory within the destination root. The subdirectory
-    name is determined by the file's extension.
-
-    Args:
-        file_path (Path): The path to the file to be copied.
-        destination_root (Path): The root path of the destination directory.
+    Copies a file to a subdirectory within the destination root, handling
+    name conflicts based on user input (replace, skip, replace-all, skip-all).
     """
     file_extension = file_path.suffix.lstrip('.')
     if not file_extension:
-        file_extension = "no_extension" # Handle files without an extension
+        file_extension = "no_extension"  # Handle files without an extension
 
     target_dir = destination_root / file_extension
+    target_file_path = target_dir / file_path.name
 
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
-        print(f"Created directory: {target_dir}")
 
-        target_file_path = target_dir / file_path.name
+        if target_file_path.exists():
+            action = None
+
+            if USER_ACTION["skip_all"]:
+                action = 's'
+            elif USER_ACTION["replace_all"]:
+                action = 'r'
+            else:
+                # Ask user if no 'all' action is set
+                action = get_user_conflict_action(file_path.name)
+
+            if action == 's':
+                print(f"Skipped: '{file_path.name}' (already exists)")
+                return
+
+            elif action == 'sa':
+                USER_ACTION["skip_all"] = True
+                print(f"Skipped: '{file_path.name}' (Skip-All activated)")
+                return
+
+            elif action == 'ra':
+                USER_ACTION["replace_all"] = True
+                # Fall through to the copy operation below
+
+            elif action == 'r':
+                # Fall through to the copy operation below
+                pass
 
         shutil.copy2(file_path, target_file_path)
-        print(f"Copied: '{file_path.name}' to '{target_dir}'")
+
+        if USER_ACTION["replace_all"]:
+            print(f"Replaced: '{file_path.name}' (Replace-All)")
+        else:
+            print(f"Copied: '{file_path.name}' to '{target_dir}'")
 
     except PermissionError:
-        print(f"Error: Permission denied to copy file or create directory for: {file_path.name}")
+        print(
+            f"Error: Permission denied to copy file or create directory for: {file_path.name}")
     except shutil.Error as e:
         print(f"Error: Copying error for file {file_path.name}: {e}")
     except OSError as e:
-        print(f"Error: An OS error occurred (e.g., disk full) for {file_path.name}: {e}")
+        print(
+            f"Error: An OS error occurred (e.g., disk full) for {file_path.name}: {e}")
     except Exception as e:
-        print(f"Error: An unexpected error occurred while copying {file_path.name}: {e}")
+        print(
+            f"Error: An unexpected error occurred while copying {file_path.name}: {e}")
 
 
 def main():
@@ -96,7 +161,8 @@ def main():
     print("-" * 50)
 
     if not source_path.is_dir():
-        print(f"Error: Source path is not a valid directory or does not exist: {source_path}")
+        print(
+            f"Error: Source path is not a valid directory or does not exist: {source_path}")
         return
 
     try:
@@ -110,6 +176,7 @@ def main():
 
     print("-" * 50)
     print("File sorting and copying complete.")
+
 
 if __name__ == "__main__":
     main()
